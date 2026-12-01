@@ -45,8 +45,14 @@ TRANSCRIPTION_CONTAINER = "transcription"
 VPC_CIDR = "10.4.0.0/24"
 ZONES = ["us-east-1a", "us-east-1b"]
 PUSH_BUCKET = "esp-design-extraction-product-uploads-640168431387"
-# The ESP product's accounts, each putting only under its own prefix: products dev and products prd.
-PUSHERS = {"dev/": "411237692998", "prd/": "826771500263"}
+# The ESP product's pushing roles, each account's only under its own prefix: the ECS task role and the App Runner
+# instance role, in products dev and in products prd.  Kept in sorted order.
+PUSHERS = {
+    "dev/": ["arn:aws:iam::411237692998:role/esp-api-v2-ecs-task-role-dev",
+             "arn:aws:iam::411237692998:role/esp-optimization-api-role-v2"],
+    "prd/": ["arn:aws:iam::826771500263:role/esp-api-v2-ecs-task-role-prd",
+             "arn:aws:iam::826771500263:role/esp-optimization-api-role-v2"],
+}
 TABLE_NAME = "esp_design_extraction_logging"         # in the layout of the ESP product's esp_logging_v2
 # The write-back's login to the ESP product (extraction/write_back.py reads its dev block only).  Secrets Manager ends
 # a secret's ARN with six characters of its own, so the grant names them as six wildcards.
@@ -231,8 +237,8 @@ class EspDesignExtractionStack(Stack):
             s3.NotificationKeyFilter(prefix=CONFIRMATIONS_PREFIX, suffix="request.json"),
         )
 
-        # The product-upload bucket, owned by this stack: the ESP product's dev account may put only under dev/, its
-        # prd account only under prd/; nothing else may (CDK's deny refuses any request without TLS).  Each PDF put
+        # The product-upload bucket, owned by this stack: the ESP product's pushing roles may put only under their own
+        # account's prefix, dev/ or prd/; nothing else may (CDK's deny refuses any request without TLS).  Each PDF put
         # there starts the starter, which reads that version and puts it at intake/<run_id>.pdf in roam-ds-assets with
         # its labels, create-only.  Its role can list nothing, and cannot write to the bucket it reads.
         push_bucket = s3.Bucket(
@@ -240,9 +246,9 @@ class EspDesignExtractionStack(Stack):
             block_public_access=s3.BlockPublicAccess.BLOCK_ALL, object_ownership=s3.ObjectOwnership.BUCKET_OWNER_ENFORCED,
             enforce_ssl=True, removal_policy=RemovalPolicy.RETAIN,
         )
-        for prefix, account in PUSHERS.items():       # the account principal as a literal ARN, as this stack's ARNs are
+        for prefix, roles in PUSHERS.items():         # the roles as literal ARNs, as this stack's ARNs are
             push_bucket.add_to_resource_policy(iam.PolicyStatement(
-                actions=["s3:PutObject"], principals=[iam.ArnPrincipal(f"arn:aws:iam::{account}:root")],
+                actions=["s3:PutObject"], principals=[iam.ArnPrincipal(arn) for arn in roles],
                 resources=[f"arn:aws:s3:::{PUSH_BUCKET}/{prefix}*"]))
         starter_log_group = logs.LogGroup(
             self, "StarterLogGroup", log_group_name=f"/aws/lambda/{STARTER_NAME}",

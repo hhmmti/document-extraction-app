@@ -266,16 +266,20 @@ def test_product_upload_bucket(template):
 
 
 def test_product_upload_bucket_policy(template):
-    """CDK's TLS-only deny, and one PutObject allow for each of the product's accounts, on its own prefix only."""
+    """CDK's TLS-only deny, and one PutObject allow per product account, for its two pushing roles, on its prefix only."""
     bucket_id, _ = only(template, "AWS::S3::Bucket")
     _, policy = only(template, "AWS::S3::BucketPolicy", Bucket={"Ref": bucket_id})
     arn = {"Fn::GetAtt": [bucket_id, "Arn"]}
     assert policy["Properties"]["PolicyDocument"]["Statement"] == [
         {"Action": "s3:*", "Condition": {"Bool": {"aws:SecureTransport": "false"}}, "Effect": "Deny",
          "Principal": {"AWS": "*"}, "Resource": [arn, {"Fn::Join": ["", [arn, "/*"]]}]},
-        {"Action": "s3:PutObject", "Effect": "Allow", "Principal": {"AWS": "arn:aws:iam::411237692998:root"},
+        {"Action": "s3:PutObject", "Effect": "Allow",
+         "Principal": {"AWS": ["arn:aws:iam::411237692998:role/esp-api-v2-ecs-task-role-dev",
+                               "arn:aws:iam::411237692998:role/esp-optimization-api-role-v2"]},
          "Resource": f"arn:aws:s3:::{PUSH}/dev/*"},
-        {"Action": "s3:PutObject", "Effect": "Allow", "Principal": {"AWS": "arn:aws:iam::826771500263:root"},
+        {"Action": "s3:PutObject", "Effect": "Allow",
+         "Principal": {"AWS": ["arn:aws:iam::826771500263:role/esp-api-v2-ecs-task-role-prd",
+                               "arn:aws:iam::826771500263:role/esp-optimization-api-role-v2"]},
          "Resource": f"arn:aws:s3:::{PUSH}/prd/*"},
     ]
 
